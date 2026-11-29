@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirMouse Ring 3D Studio — Hardware Ready</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070b14 !important;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #1e293b;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      margin-top: -5px;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+    }
+  </style>
+</head>
+<body class="bg-[#070b14] text-slate-100 select-none">
+
+  <!-- Top Header & Mode Switcher -->
+  <div class="fixed top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+    <div class="flex items-center gap-3 bg-slate-900/90 border border-slate-800 backdrop-blur-xl px-4 py-2.5 rounded-2xl shadow-xl pointer-events-auto">
+      <div class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-ping"></div>
+      <div>
+        <h1 class="text-sm font-bold tracking-tight text-white">AirMouse Ring <span class="text-sky-400 font-semibold">3D Live Studio</span></h1>
+        <p class="text-[11px] text-slate-400">ESP32-C3 Super Mini • MPU6050 I2C • BLE HID</p>
+      </div>
+    </div>
+
+    <!-- Interactive View & Guided Demo Controls -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      <button id="btnAutoDemo" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/50 text-xs font-bold tracking-wide transition shadow-lg">
+        ▶ Auto Demo
+      </button>
+      <button id="btnModeRing" class="px-3.5 py-2 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/50 text-xs font-semibold tracking-wide transition shadow-lg">
+        Wearable Ring Mode
+      </button>
+      <button id="btnModeBreadboard" class="px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold tracking-wide transition shadow-lg">
+        Fritzing Breadboard
+      </button>
+      <button id="btnExplode" class="px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold tracking-wide flex items-center gap-2 transition shadow-lg">
+        <span id="explodeDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="explodeLabel">Explode View</span>
+      </button>
+      <button id="btnReturnPart" class="hidden px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold tracking-wide transition shadow-lg">
+        Return Part
+      </button>
+    </div>
+  </div>
+
+  <!-- Clean Presentation Caption Pill (Shown during Auto Demo) -->
+  <div id="demoCaption" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-20 max-w-lg w-[calc(100vw-2rem)] px-4 py-2.5 rounded-2xl bg-slate-900/92 border border-sky-500/40 backdrop-blur-xl shadow-2xl text-center pointer-events-none">
+    <div id="demoStepTitle" class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Step 1/5 • Gesture Tracking</div>
+    <div id="demoStepDesc" class="text-xs text-slate-200 mt-0.5">Tilting the finger rotates the MPU6050 IMU, streaming Pitch & Yaw via I2C to ESP32-C3.</div>
+  </div>
+
+
+  <!-- Real hardware telemetry bridge: USB serial is for dashboard telemetry only.
+       BLE HID mouse input is handled directly by the ESP32-C3 firmware. -->
+  <section id="hardwarePanel" class="fixed top-24 right-4 z-30 w-[min(21rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-slate-950/95 p-4 shadow-2xl backdrop-blur-xl text-slate-100">
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-200">Hardware bridge</div>
+        <div class="text-[10px] text-slate-400">ESP32-C3 USB telemetry + BLE HID mouse</div>
+      </div>
+      <span id="hwBadge" class="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300">SIMULATION</span>
+    </div>
+    <div class="grid grid-cols-2 gap-2 mb-3">
+      <button id="btnConnectSerial" class="rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/25">Connect USB</button>
+      <button id="btnDisconnectSerial" disabled class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-400 disabled:opacity-40">Disconnect</button>
+    </div>
+    <div id="hwStatus" class="mb-2 text-[11px] leading-relaxed text-slate-300">Simulation only. Connect the ESP32-C3 by USB to stream real MPU6050 telemetry.</div>
+    <div class="grid grid-cols-2 gap-2 font-mono text-[10px]">
+      <div class="rounded-lg bg-slate-900 p-2"><div class="text-slate-500">SENSOR</div><div id="hwSensor" class="text-amber-300">NOT CONNECTED</div></div>
+      <div class="rounded-lg bg-slate-900 p-2"><div class="text-slate-500">BLE HID</div><div id="hwBle" class="text-amber-300">NOT PAIRED</div></div>
+      <div class="rounded-lg bg-slate-900 p-2"><div class="text-slate-500">LEFT / RIGHT</div><div id="hwButtons" class="text-slate-200">0 / 0</div></div>
+      <div class="rounded-lg bg-slate-900 p-2"><div class="text-slate-500">MOUSE DELTA</div><div id="hwDelta" class="text-sky-300">0, 0</div></div>
+    </div>
+    <p class="mt-3 text-[10px] leading-relaxed text-slate-500">USB connects this dashboard to telemetry. Pair “AirMouse Ring” in Windows Bluetooth settings for actual mouse control. The simulator buttons below do not send BLE clicks.</p>
+  </section>
+
+  <!-- Left Live Motion & BLE HID Control Deck -->
+  <div class="fixed bottom-14 sm:bottom-4 left-4 z-20 w-[calc(100vw-2rem)] sm:w-80 bg-slate-900/90 border border-slate-800 backdrop-blur-xl rounded-2xl p-4 shadow-2xl space-y-3.5">
+    <div class="flex items-center justify-between">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Finger Motion Simulator</span>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-sky-400">
+        <input id="chkMouseTrack" type="checkbox" checked class="accent-sky-400 rounded cursor-pointer" />
+        <span>Pointer-to-demo sync</span>
+      </label>
+    </div>
+
+    <div class="space-y-2.5 text-xs">
+      <div>
+        <div class="flex justify-between text-slate-400 mb-1">
+          <span>Pitch (Up / Down Tilt)</span>
+          <span id="valPitch" class="font-mono text-sky-300">0°</span>
+        </div>
+        <input id="sliderPitch" type="range" min="-45" max="45" value="0" class="w-full" />
+      </div>
+      <div>
+        <div class="flex justify-between text-slate-400 mb-1">
+          <span>Yaw (Left / Right Sweep)</span>
+          <span id="valYaw" class="font-mono text-sky-300">0°</span>
+        </div>
+        <input id="sliderYaw" type="range" min="-55" max="55" value="0" class="w-full" />
+      </div>
+      <div>
+        <div class="flex justify-between text-slate-400 mb-1">
+          <span>Roll (Wrist Twist)</span>
+          <span id="valRoll" class="font-mono text-sky-300">0°</span>
+        </div>
+        <input id="sliderRoll" type="range" min="-45" max="45" value="0" class="w-full" />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 pt-1">
+      <button id="btnLeftClick" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-sky-600/30 active:bg-sky-500/40 border border-slate-700 hover:border-sky-400/60 text-xs font-semibold text-white transition flex flex-col items-center">
+        <span>SIM LEFT CLICK</span>
+        <span class="text-[10px] font-mono text-slate-400">S1 • GPIO 6</span>
+      </button>
+      <button id="btnRightClick" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-indigo-600/30 active:bg-indigo-500/40 border border-slate-700 hover:border-indigo-400/60 text-xs font-semibold text-white transition flex flex-col items-center">
+        <span>SIM RIGHT CLICK</span>
+        <span class="text-[10px] font-mono text-slate-400">S2 • GPIO 7</span>
+      </button>
+    </div>
+
+    <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 font-mono text-[10px] text-slate-400 space-y-1">
+      <div class="flex justify-between">
+        <span>I2C (SDA:4 SCL:5)</span>
+        <span id="teleAccel" class="text-emerald-400">AX:0.00 AY:0.00 AZ:1.00g</span>
+      </div>
+      <div class="flex justify-between">
+        <span>BLE HID Packet</span>
+        <span id="teleHid" class="text-sky-400">dX:0 dY:0 BTN:0x00</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Component Inspector Card -->
+  <div id="inspectorCard" class="hidden fixed bottom-14 sm:bottom-4 right-4 z-20 w-[calc(100vw-2rem)] sm:w-96 rounded-2xl bg-slate-900/95 border border-slate-700 backdrop-blur-xl p-5 shadow-2xl">
+    <div class="flex items-start justify-between gap-3 mb-2">
+      <div>
+        <span id="partTag" class="inline-block px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[10px] font-bold uppercase tracking-wider mb-1">Module</span>
+        <h2 id="partTitle" class="text-base font-bold text-white">Component Name</h2>
+      </div>
+      <button id="btnCloseInspector" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition" aria-label="Close">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <p id="partDesc" class="text-xs text-slate-300 leading-relaxed mb-3"></p>
+    <div id="partSpecs" class="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-800 text-[11px]"></div>
+  </div>
+
+  <!-- Signature Footer -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-800 backdrop-blur-md whitespace-nowrap">
+    <span class="text-xs md:text-sm font-bold font-mono text-white">|~_~| Mirza Awais aka Sinister (╬▔皿▔)╯</span>
+  </footer>
+
+  <script>
+    window.addEventListener('load', function () {
+      if (typeof THREE === 'undefined') {
+        console.error('Three.js failed to load.');
+        return;
+      }
+
+      // Hardware status is deliberately separate from the visual simulator state.
+      const hardwareState = {
+        usbConnected: false, paired: false, sensorOK: false,
+        pitch: 0, roll: 0, yaw: 0, gx: 0, gy: 0, gz: 0,
+        dx: 0, dy: 0, left: false, right: false
+      };
+
+      // ============================================================================
+      // 1. THREE.JS SCENE, CAMERA, RENDERER & SELF-CONTAINED 360 ORBIT CONTROLLER
+      // ============================================================================
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x070b14);
+      scene.fog = new THREE.FogExp2(0x070b14, 0.02);
+
+      const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      // Built-in smooth spherical Orbit Controller (zero external plugin dependency)
+      const orbit = {
+        target: new THREE.Vector3(0, 1.9, -0.9),
+        desiredTarget: new THREE.Vector3(0, 1.9, -0.9),
+        radius: 12.2,
+        desiredRadius: 12.2,
+        theta: 0.06,
+        desiredTheta: 0.06,
+        phi: 1.15,
+        desiredPhi: 1.15,
+        isDragging: false,
+        prevX: 0,
+        prevY: 0,
+        update() {
+          this.target.lerp(this.desiredTarget, 0.1);
+          this.radius += (this.desiredRadius - this.radius) * 0.12;
+          this.theta += (this.desiredTheta - this.theta) * 0.12;
+          this.phi += (this.desiredPhi - this.phi) * 0.12;
+          this.phi = Math.max(0.18, Math.min(Math.PI - 0.18, this.phi));
+          this.radius = Math.max(3.5, Math.min(26, this.radius));
+
+          const sinPhi = Math.sin(this.phi);
+          camera.position.set(
+            this.target.x + this.radius * sinPhi * Math.sin(this.theta),
+            this.target.y + this.radius * Math.cos(this.phi),
+            this.target.z + this.radius * sinPhi * Math.cos(this.theta)
+          );
+          camera.lookAt(this.target);
+        }
+      };
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        orbit.isDragging = true;
+        orbit.prevX = e.clientX;
+        orbit.prevY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!orbit.isDragging) return;
+        const dx = e.clientX - orbit.prevX;
+        const dy = e.clientY - orbit.prevY;
+        orbit.prevX = e.clientX;
+        orbit.prevY = e.clientY;
+        orbit.desiredTheta -= dx * 0.007;
+        orbit.desiredPhi -= dy * 0.007;
+      });
+      window.addEventListener('pointerup', () => {
+        orbit.isDragging = false;
+      });
+      renderer.domElement.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        orbit.desiredRadius += e.deltaY * 0.008;
+      }, { passive: false });
+
+      // Studio Lighting
+      scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+      keyLight.position.set(8, 14, 10);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(2048, 2048);
+      scene.add(keyLight);
+
+      const cyanRim = new THREE.DirectionalLight(0x38bdf8, 0.7);
+      cyanRim.position.set(-9, 6, -7);
+      scene.add(cyanRim);
+
+      const gridHelper = new THREE.GridHelper(28, 28, 0x1e293b, 0x0f172a);
+      gridHelper.position.y = -0.05;
+      scene.add(gridHelper);
+
+      // ============================================================================
+      // 2. PROCEDURAL PBR MATERIALS & TEXTURES
+      // ============================================================================
+      const matDarkMatte = new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.42, metalness: 0.35 });
+      const matSilverMetal = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.25, metalness: 0.88 });
+      const matGoldPin = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.9 });
+      const matMpuBlue = new THREE.MeshStandardMaterial({ color: 0x0b5ed7, roughness: 0.35, metalness: 0.25 });
+      const matBoostGreen = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.2 });
+      const matBreadboardWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.48, metalness: 0.05 });
+      const matRingShell = new THREE.MeshPhysicalMaterial({
+        color: 0x1e293b,
+        roughness: 0.28,
+        metalness: 0.55,
+        clearcoat: 0.6
+      });
+      const matSkinTone = new THREE.MeshStandardMaterial({
+        color: 0xd8a48f,
+        roughness: 0.65,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.88
+      });
+
+      function createLipoTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(0, 0, 512, 95);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(0, 95, 512, 24);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 34px monospace';
+        ctx.fillText('+              -', 70, 175);
+        ctx.font = 'bold 32px sans-serif';
+        ctx.fillText('E603450 7B20', 85, 250);
+        ctx.fillText('E7B02-D60-1', 85, 305);
+        ctx.fillText('1000mAh 3.7V', 85, 365);
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createBreadboardTexture() {
+        const c = document.createElement('canvas');
+        c.width = 1024;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, 1024, 512);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(40, 26, 944, 5);
+        ctx.fillRect(40, 480, 944, 5);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(40, 74, 944, 5);
+        ctx.fillRect(40, 434, 944, 5);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(0, 238, 1024, 36);
+        ctx.fillStyle = '#1e293b';
+        for (let col = 0; col < 30; col++) {
+          const x = 64 + col * 31;
+          if (col % 6 !== 5) {
+            ctx.fillRect(x - 4, 42, 8, 8);
+            ctx.fillRect(x - 4, 60, 8, 8);
+            ctx.fillRect(x - 4, 446, 8, 8);
+            ctx.fillRect(x - 4, 464, 8, 8);
+          }
+          for (let r = 0; r < 5; r++) {
+            ctx.fillRect(x - 4, 104 + r * 26, 8, 8);
+            ctx.fillRect(x - 4, 292 + r * 26, 8, 8);
+          }
+        }
+        return new THREE.CanvasTexture(c);
+      }
+
+      // ============================================================================
+      // 3. VIRTUAL WINDOWS MONITOR CANVAS
+      // ============================================================================
+      const monitorCanvas = document.createElement('canvas');
+      monitorCanvas.width = 1024;
+      monitorCanvas.height = 600;
+      const mCtx = monitorCanvas.getContext('2d');
+      const monitorTexture = new THREE.CanvasTexture(monitorCanvas);
+
+      const cursorState = {
+        x: 512,
+        y: 300,
+        contextMenuOpen: false,
+        contextX: 0,
+        contextY: 0,
+        activeApp: 'Presentation Slides',
+        slideIndex: 1,
+        ripples: []
+      };
+
+      const desktopIcons = [
+        { id: 'slides', label: 'AirMouse Deck', x: 75, y: 85, color: '#38bdf8' },
+        { id: 'imu', label: 'MPU6050 Scope', x: 75, y: 195, color: '#34d399' },
+        { id: 'ble', label: 'BLE HID Pair', x: 75, y: 305, color: '#a78bfa' }
+      ];
+
+      function triggerVirtualClick(buttonType) {
+        cursorState.ripples.push({
+          x: cursorState.x,
+          y: cursorState.y,
+          r: 4,
+          alpha: 1.0,
+          color: buttonType === 'left' ? '#38bdf8' : '#a855f7'
+        });
+
+        if (buttonType === 'right') {
+          cursorState.contextMenuOpen = true;
+          cursorState.contextX = Math.min(cursorState.x, 820);
+          cursorState.contextY = Math.min(cursorState.y, 430);
+          return;
+        }
+
+        cursorState.contextMenuOpen = false;
+        desktopIcons.forEach((icon) => {
+          if (Math.abs(cursorState.x - icon.x) < 48 && Math.abs(cursorState.y - icon.y) < 48) {
+            cursorState.activeApp = icon.label;
+          }
+        });
+
+        if (cursorState.x > 640 && cursorState.x < 765 && cursorState.y > 410 && cursorState.y < 455) {
+          cursorState.slideIndex = Math.max(1, cursorState.slideIndex - 1);
+        }
+        if (cursorState.x > 780 && cursorState.x < 905 && cursorState.y > 410 && cursorState.y < 455) {
+          cursorState.slideIndex = (cursorState.slideIndex % 4) + 1;
+        }
+      }
+
+      function renderMonitorScreen(pitchDeg, yawDeg, rollDeg) {
+        const grad = mCtx.createLinearGradient(0, 0, 1024, 600);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(0.5, '#1e1b4b');
+        grad.addColorStop(1, '#0c4a6e');
+        mCtx.fillStyle = grad;
+        mCtx.fillRect(0, 0, 1024, 600);
+
+        desktopIcons.forEach((icon) => {
+          const hovered = Math.abs(cursorState.x - icon.x) < 48 && Math.abs(cursorState.y - icon.y) < 48;
+          if (hovered) {
+            mCtx.fillStyle = 'rgba(255,255,255,0.12)';
+            mCtx.fillRect(icon.x - 42, icon.y - 36, 84, 78);
+          }
+          mCtx.fillStyle = icon.color;
+          mCtx.fillRect(icon.x - 20, icon.y - 24, 40, 34);
+          mCtx.fillStyle = '#f8fafc';
+          mCtx.font = '13px sans-serif';
+          mCtx.textAlign = 'center';
+          mCtx.fillText(icon.label, icon.x, icon.y + 28);
+        });
+
+        mCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        mCtx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        mCtx.lineWidth = 2;
+        mCtx.fillRect(210, 65, 730, 420);
+        mCtx.strokeRect(210, 65, 730, 420);
+
+        mCtx.fillStyle = '#1e293b';
+        mCtx.fillRect(210, 65, 730, 40);
+        mCtx.fillStyle = '#38bdf8';
+        mCtx.font = 'bold 16px sans-serif';
+        mCtx.textAlign = 'left';
+        mCtx.fillText(`WINDOWS BLE HID TARGET  —  ${cursorState.activeApp} (Slide ${cursorState.slideIndex}/4)`, 230, 91);
+
+        mCtx.fillStyle = '#f1f5f9';
+        mCtx.font = 'bold 28px sans-serif';
+        mCtx.fillText('AirMouse Ring: Gesture Navigation', 245, 160);
+
+        mCtx.fillStyle = '#94a3b8';
+        mCtx.font = '17px sans-serif';
+        mCtx.fillText('• Tilt finger Up/Down (Pitch) & Left/Right (Yaw) to steer cursor', 245, 205);
+        mCtx.fillText('• Press S1 (GPIO 6) for Left Click or S2 (GPIO 7) for Context Menu', 245, 238);
+        mCtx.fillText(`• Live IMU Angles: Pitch ${pitchDeg.toFixed(1)}° | Yaw ${yawDeg.toFixed(1)}° | Roll ${rollDeg.toFixed(1)}°`, 245, 271);
+
+        mCtx.fillStyle = '#334155';
+        mCtx.fillRect(640, 410, 125, 44);
+        mCtx.fillStyle = '#0284c7';
+        mCtx.fillRect(780, 410, 125, 44);
+        mCtx.fillStyle = '#ffffff';
+        mCtx.font = 'bold 15px sans-serif';
+        mCtx.textAlign = 'center';
+        mCtx.fillText('← Prev Slide', 702, 437);
+        mCtx.fillText('Next Slide →', 842, 437);
+
+        mCtx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+        mCtx.fillRect(0, 552, 1024, 48);
+        mCtx.fillStyle = '#38bdf8';
+        mCtx.fillRect(496, 562, 26, 26);
+        mCtx.fillStyle = '#34d399';
+        mCtx.font = 'bold 13px monospace';
+        mCtx.textAlign = 'right';
+        mCtx.fillText(hardwareState.paired ? 'BLE HID: PAIRED' : (hardwareState.usbConnected ? 'USB TELEMETRY: CONNECTED' : 'SIMULATION ONLY — NOT PAIRED'), 995, 581);
+
+        if (cursorState.contextMenuOpen) {
+          mCtx.fillStyle = '#1e293b';
+          mCtx.strokeStyle = '#64748b';
+          mCtx.fillRect(cursorState.contextX, cursorState.contextY, 185, 115);
+          mCtx.strokeRect(cursorState.contextX, cursorState.contextY, 185, 115);
+          mCtx.fillStyle = '#f8fafc';
+          mCtx.font = '14px sans-serif';
+          mCtx.textAlign = 'left';
+          mCtx.fillText('Next Slide', cursorState.contextX + 16, cursorState.contextY + 30);
+          mCtx.fillText('Laser Pointer Mode', cursorState.contextX + 16, cursorState.contextY + 62);
+          mCtx.fillText('Recalibrate Gyro', cursorState.contextX + 16, cursorState.contextY + 94);
+        }
+
+        cursorState.ripples.forEach((rp) => {
+          mCtx.beginPath();
+          mCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+          mCtx.strokeStyle = rp.color;
+          mCtx.lineWidth = 3;
+          mCtx.globalAlpha = rp.alpha;
+          mCtx.stroke();
+          mCtx.globalAlpha = 1.0;
+          rp.r += 2.4;
+          rp.alpha -= 0.04;
+        });
+        cursorState.ripples = cursorState.ripples.filter((rp) => rp.alpha > 0);
+
+        const cx = cursorState.x;
+        const cy = cursorState.y;
+        mCtx.beginPath();
+        mCtx.moveTo(cx, cy);
+        mCtx.lineTo(cx, cy + 26);
+        mCtx.lineTo(cx + 7, cy + 20);
+        mCtx.lineTo(cx + 13, cy + 31);
+        mCtx.lineTo(cx + 17, cy + 29);
+        mCtx.lineTo(cx + 11, cy + 18);
+        mCtx.lineTo(cx + 20, cy + 18);
+        mCtx.closePath();
+        mCtx.fillStyle = '#ffffff';
+        mCtx.fill();
+        mCtx.strokeStyle = '#0f172a';
+        mCtx.lineWidth = 2;
+        mCtx.stroke();
+
+        monitorTexture.needsUpdate = true;
+      }
+
+      // ============================================================================
+      // 4. INTERACTIVE COMPONENT REGISTRY & GEOMETRY BUILDERS
+      // ============================================================================
+      const inspectableParts = [];
+      const clickableMeshes = [];
+
+      function registerPart(group, meta, explodeOffset) {
+        group.userData.meta = meta;
+        group.userData.basePos = group.position.clone();
+        group.userData.baseQuat = group.quaternion.clone();
+        group.userData.baseScale = group.scale.clone();
+        group.userData.explodeOffset = explodeOffset.clone();
+        group.userData.targetPos = group.position.clone();
+        group.userData.targetScale = group.scale.clone();
+
+        group.traverse((child) => {
+          if (child.isMesh) {
+            child.userData.partGroup = group;
+            clickableMeshes.push(child);
+          }
+        });
+        inspectableParts.push(group);
+        return group;
+      }
+
+      function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        return m;
+      }
+
+      function cyl(rt, rb, h, seg, mat, x = 0, y = 0, z = 0) {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        return m;
+      }
+
+      function jumperWire(points, colorHex) {
+        const curve = new THREE.CatmullRomCurve3(points);
+        const geo = new THREE.TubeGeometry(curve, 28, 0.024, 8, false);
+        const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.15 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        return mesh;
+      }
+
+      function buildEsp32C3Module() {
+        const g = new THREE.Group();
+        g.add(box(1.35, 0.09, 1.05, matDarkMatte, 0, 0, 0));
+        const chip = box(0.36, 0.07, 0.36, matDarkMatte, 0.05, 0.08, 0);
+        chip.rotation.y = Math.PI / 4;
+        g.add(chip);
+        g.add(box(0.14, 0.08, 0.32, new THREE.MeshStandardMaterial({ color: 0xdc2626 }), 0.54, 0.08, 0));
+        g.add(box(0.32, 0.16, 0.42, matSilverMetal, -0.58, 0.11, 0));
+        g.add(box(0.14, 0.06, 0.14, matSilverMetal, -0.22, 0.07, -0.22));
+        g.add(box(0.14, 0.06, 0.14, matSilverMetal, -0.22, 0.07, 0.22));
+        for (let i = 0; i < 8; i++) {
+          const px = -0.48 + i * 0.14;
+          g.add(cyl(0.018, 0.018, 0.36, 8, matGoldPin, px, -0.1, -0.44));
+          g.add(cyl(0.018, 0.018, 0.36, 8, matGoldPin, px, -0.1, 0.44));
+        }
+        return g;
+      }
+
+      function buildMpu6050Module() {
+        const g = new THREE.Group();
+        g.add(box(1.18, 0.08, 0.78, matMpuBlue, 0, 0, 0));
+        g.add(box(0.28, 0.06, 0.28, matDarkMatte, 0.02, 0.07, 0.04));
+        g.add(box(0.08, 0.05, 0.05, matGoldPin, 0.32, 0.06, -0.05));
+        g.add(box(0.08, 0.05, 0.05, matGoldPin, 0.32, 0.06, 0.12));
+        for (let i = 0; i < 8; i++) {
+          const px = -0.49 + i * 0.14;
+          g.add(cyl(0.018, 0.018, 0.34, 8, matGoldPin, px, -0.08, -0.28));
+        }
+        return g;
+      }
+
+      function buildTactileButton() {
+        const g = new THREE.Group();
+        g.add(box(0.36, 0.12, 0.36, matSilverMetal, 0, 0.06, 0));
+        const cap = cyl(0.11, 0.11, 0.14, 16, matDarkMatte, 0, 0.16, 0);
+        g.add(cap);
+        g.userData.capMesh = cap;
+        [[-0.16, -0.16], [0.16, -0.16], [-0.16, 0.16], [0.16, 0.16]].forEach(([lx, lz]) => {
+          g.add(cyl(0.015, 0.015, 0.22, 6, matSilverMetal, lx, -0.06, lz));
+        });
+        return g;
+      }
+
+      function buildBoostConverter() {
+        const g = new THREE.Group();
+        g.add(box(0.75, 0.08, 0.65, matBoostGreen, 0, 0, 0));
+        g.add(box(0.26, 0.16, 0.26, matDarkMatte, -0.12, 0.12, -0.06));
+        g.add(box(0.14, 0.08, 0.1, matDarkMatte, 0.18, 0.08, -0.1));
+        [-0.2, 0, 0.2].forEach((px) => {
+          g.add(cyl(0.018, 0.018, 0.32, 8, matGoldPin, px, -0.08, 0.24));
+        });
+        return g;
+      }
+
+      // ============================================================================
+      // 5. ASSEMBLE MONITOR, WEARABLE RING, FRITZING BREADBOARD & SIGNAL VISUALS
+      // ============================================================================
+      const monitorGroup = new THREE.Group();
+      monitorGroup.position.set(0, 3.3, -4.6);
+      scene.add(monitorGroup);
+
+      monitorGroup.add(box(7.8, 4.6, 0.22, matDarkMatte, 0, 0, 0));
+      const screenPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.45, 4.35),
+        new THREE.MeshBasicMaterial({ map: monitorTexture })
+      );
+      screenPlane.position.z = 0.12;
+      monitorGroup.add(screenPlane);
+      monitorGroup.add(box(0.65, 1.8, 0.25, matDarkMatte, 0, -2.7, -0.15));
+      monitorGroup.add(box(2.4, 0.14, 1.4, matDarkMatte, 0, -3.55, 0.15));
+
+      // A) WEARABLE AIRMOUSE RING + FINGER PIVOT
+      const ringPivot = new THREE.Group();
+      ringPivot.position.set(0, 1.55, 1.35);
+      scene.add(ringPivot);
+
+      const fingerGroup = new THREE.Group();
+      const fingerShaft = cyl(0.56, 0.62, 3.6, 28, matSkinTone, 0, 0, 0.2);
+      fingerShaft.rotation.x = Math.PI / 2;
+      const fingerTip = new THREE.Mesh(new THREE.SphereGeometry(0.56, 24, 24), matSkinTone);
+      fingerTip.position.set(0, 0, -1.6);
+      fingerGroup.add(fingerShaft, fingerTip);
+      ringPivot.add(fingerGroup);
+
+      const ringBandGroup = new THREE.Group();
+      ringPivot.add(ringBandGroup);
+
+      const torusBand = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.13, 20, 48), matRingShell);
+      torusBand.position.set(0, 0, 0.05);
+      ringBandGroup.add(torusBand);
+      ringBandGroup.add(box(1.55, 0.22, 1.35, matRingShell, 0, 0.74, 0.05));
+
+      const ringBtnLeft = buildTactileButton();
+      ringBtnLeft.position.set(-0.84, 0.56, -0.22);
+      ringBtnLeft.rotation.z = Math.PI / 2.4;
+      ringBandGroup.add(ringBtnLeft);
+
+      const ringBtnRight = buildTactileButton();
+      ringBtnRight.position.set(-0.84, 0.56, 0.28);
+      ringBtnRight.rotation.z = Math.PI / 2.4;
+      ringBandGroup.add(ringBtnRight);
+
+      registerPart(ringBandGroup, {
+        tag: "Wearable Ergonomics",
+        title: "3D-Printed Ring Chassis & Thumb Switches",
+        desc: "Compact ergonomic finger band housing dual tactile micro-switches (S1 Left-Click on GPIO6, S2 Right-Click on GPIO7) positioned for natural thumb actuation.",
+        specs: [
+          { label: "Left Switch", value: "GPIO 6 (Pull-Up)" },
+          { label: "Right Switch", value: "GPIO 7 (Pull-Up)" }
+        ]
+      }, new THREE.Vector3(0, -1.25, 0.4));
+
+      const ringEsp = buildEsp32C3Module();
+      ringEsp.position.set(0, 0.94, 0.05);
+      ringPivot.add(ringEsp);
+      registerPart(ringEsp, {
+        tag: "Microcontroller",
+        title: "ESP32-C3 Super Mini (RISC-V)",
+        desc: "Ultra-compact 32-bit RISC-V microcontroller running the sensor fusion filter and native Bluetooth Low Energy (BLE HID) mouse profile for Windows.",
+        specs: [
+          { label: "Wireless", value: "BLE 5.0 HID Mouse" },
+          { label: "I2C Bus", value: "GPIO4 (SDA) / GPIO5 (SCL)" }
+        ]
+      }, new THREE.Vector3(-1.45, 1.35, 0.2));
+
+      const ringMpu = buildMpu6050Module();
+      ringMpu.position.set(0, 1.24, -0.15);
+      ringPivot.add(ringMpu);
+      registerPart(ringMpu, {
+        tag: "6-DOF IMU Sensor",
+        title: "MPU6050 Accelerometer + Gyroscope",
+        desc: "Captures 3-axis angular velocity and linear acceleration of your finger at 100Hz over I2C, converting wrist/finger pitch and yaw into smooth cursor deltas.",
+        specs: [
+          { label: "Interface", value: "I2C (0x68)" },
+          { label: "Supply", value: "3.3V Regulated" }
+        ]
+      }, new THREE.Vector3(1.45, 1.75, -0.35));
+
+      const ringPowerGroup = new THREE.Group();
+      ringPowerGroup.position.set(0, -0.86, 0.05);
+      ringPivot.add(ringPowerGroup);
+      const miniLipo = box(1.15, 0.24, 0.95, new THREE.MeshStandardMaterial({ map: createLipoTexture(), roughness: 0.35 }), 0, 0, 0);
+      const miniBoost = buildBoostConverter();
+      miniBoost.scale.set(0.75, 0.75, 0.75);
+      miniBoost.position.set(0, -0.18, 0);
+      ringPowerGroup.add(miniLipo, miniBoost);
+      registerPart(ringPowerGroup, {
+        tag: "Portable Power",
+        title: "3.7V Li-Po Cell + 5V Step-Up Boost",
+        desc: "Rechargeable lithium-polymer battery paired with a high-efficiency DC-DC step-up boost regulator (1.5V–5V to 5V) powering the ESP32-C3 rail.",
+        specs: [
+          { label: "Battery", value: "3.7V Li-Po + TP4056" },
+          { label: "Regulator", value: "5.0V Step-Up Converter" }
+        ]
+      }, new THREE.Vector3(0, -1.65, -0.4));
+
+      // Subtle 3D Signal Flow Visuals (Green I2C pulse + Cyan BLE Wave Rings + Sightline)
+      const i2cPulse = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x34d399 })
+      );
+      ringPivot.add(i2cPulse);
+
+      const bleWaveRings = [];
+      for (let i = 0; i < 3; i++) {
+        const wRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.18, 0.24, 32),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.0 })
+        );
+        scene.add(wRing);
+        bleWaveRings.push({ mesh: wRing, phase: i / 3 });
+      }
+
+      const sightLineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 2.5, 1.35),
+        new THREE.Vector3(0, 3.3, -4.45)
+      ]);
+      const sightLine = new THREE.Line(
+        sightLineGeo,
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 })
+      );
+      scene.add(sightLine);
+
+      // B) FULL FRITZING BREADBOARD PROTOTYPE
+      const breadboardAssembly = new THREE.Group();
+      breadboardAssembly.position.set(0, 0.25, 1.4);
+      breadboardAssembly.visible = false;
+      scene.add(breadboardAssembly);
+
+      const bbMesh = box(5.4, 0.28, 3.1, matBreadboardWhite, -0.8, 0, 0);
+      const bbTop = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.35, 3.05),
+        new THREE.MeshStandardMaterial({ map: createBreadboardTexture(), roughness: 0.5 })
+      );
+      bbTop.rotation.x = -Math.PI / 2;
+      bbTop.position.set(-0.8, 0.145, 0);
+      const bbGroup = new THREE.Group();
+      bbGroup.add(bbMesh, bbTop);
+      breadboardAssembly.add(bbGroup);
+      registerPart(bbGroup, {
+        tag: "Prototyping Matrix",
+        title: "30-Column Solderless Breadboard",
+        desc: "Houses the ESP32-C3 Super Mini, MPU6050 breakout, dual tactile switches (S1/S2), and color-coded jumper routing per your schematic.",
+        specs: [
+          { label: "Tie Points", value: "400 Contacts" },
+          { label: "Bus Rails", value: "Dual +5V / GND" }
+        ]
+      }, new THREE.Vector3(0, -1.0, 0));
+
+      const bbEsp = buildEsp32C3Module();
+      bbEsp.position.set(-2.45, 0.34, -0.1);
+      breadboardAssembly.add(bbEsp);
+      registerPart(bbEsp, {
+        tag: "Compute Core",
+        title: "ESP32-C3 Super Mini (Breadboard Mount)",
+        desc: "Pins GPIO4 (SDA) and GPIO5 (SCL) wire directly to the MPU6050, while GPIO6 and GPIO7 read active-low button presses.",
+        specs: [
+          { label: "SDA / SCL", value: "GPIO 4 / GPIO 5" },
+          { label: "Click Pins", value: "GPIO 6 / GPIO 7" }
+        ]
+      }, new THREE.Vector3(-1.8, 1.35, -0.5));
+
+      const bbMpu = buildMpu6050Module();
+      bbMpu.position.set(-1.1, 0.34, 0.72);
+      breadboardAssembly.add(bbMpu);
+      registerPart(bbMpu, {
+        tag: "Motion Sensor",
+        title: "MPU-6050 ITG/MPU Breakout",
+        desc: "Powered by the ESP32-C3 3.3V output pin with SDA/SCL pulled over I2C to stream 6-axis motion packets.",
+        specs: [
+          { label: "VCC / GND", value: "3.3V & Common GND" },
+          { label: "Address", value: "0x68 (AD0 Low)" }
+        ]
+      }, new THREE.Vector3(-0.4, 1.45, 1.35));
+
+      const bbBtnGroup = new THREE.Group();
+      const bbBtn1 = buildTactileButton();
+      bbBtn1.position.set(0.65, 0.24, -0.45);
+      const bbBtn2 = buildTactileButton();
+      bbBtn2.position.set(0.65, 0.24, 0.55);
+      bbBtnGroup.add(bbBtn1, bbBtn2);
+      breadboardAssembly.add(bbBtnGroup);
+      registerPart(bbBtnGroup, {
+        tag: "Human Input",
+        title: "Dual Tactile Click Switches (S1 & S2)",
+        desc: "Top switch (S1) triggers Left Mouse Click on GPIO6; bottom switch (S2) triggers Right Mouse Click on GPIO7.",
+        specs: [
+          { label: "S1 Function", value: "Left Click (GPIO6)" },
+          { label: "S2 Function", value: "Right Click (GPIO7)" }
+        ]
+      }, new THREE.Vector3(0.8, 1.25, 0.9));
+
+      const bbBoost = buildBoostConverter();
+      bbBoost.position.set(-2.95, 0.34, -2.15);
+      breadboardAssembly.add(bbBoost);
+      registerPart(bbBoost, {
+        tag: "Voltage Regulator",
+        title: "1.5V–5V to 5V Step-Up Boost Converter",
+        desc: "Boosts the 3.7V Li-Po cell voltage (VI) up to a regulated 5.0V rail (VO) feeding the ESP32-C3 5V pin.",
+        specs: [
+          { label: "Input (VI)", value: "3.7V Li-Po Nominal" },
+          { label: "Output (VO)", value: "5.0V Regulated" }
+        ]
+      }, new THREE.Vector3(-2.3, 1.35, -1.6));
+
+      const bbBatteryGroup = new THREE.Group();
+      bbBatteryGroup.position.set(2.95, 0.32, 0.15);
+      const lipoMesh = box(1.85, 0.42, 2.85, new THREE.MeshStandardMaterial({ map: createLipoTexture(), roughness: 0.35 }), 0, 0, 0);
+      bbBatteryGroup.add(lipoMesh);
+      breadboardAssembly.add(bbBatteryGroup);
+      registerPart(bbBatteryGroup, {
+        tag: "Energy Storage",
+        title: "E603450 3.7V 1000mAh Li-Po Battery",
+        desc: "High-density rechargeable lithium-polymer cell supplying untethered portable power to the boost converter and wireless ring.",
+        specs: [
+          { label: "Capacity", value: "1000 mAh / 3.7 Wh" },
+          { label: "Charging", value: "TP4056 Micro-USB" }
+        ]
+      }, new THREE.Vector3(2.4, 1.1, 0.3));
+
+      const wiresGroup = new THREE.Group();
+      breadboardAssembly.add(wiresGroup);
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(2.75, 0.35, -1.35),
+        new THREE.Vector3(3.1, 0.85, -2.55),
+        new THREE.Vector3(-3.2, 0.85, -2.55),
+        new THREE.Vector3(-3.15, 0.35, -1.9)
+      ], 0xef4444));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(-2.75, 0.35, -1.9),
+        new THREE.Vector3(-2.85, 0.55, -1.35),
+        new THREE.Vector3(-2.95, 0.35, -0.55)
+      ], 0xef4444));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(3.15, 0.35, -1.35),
+        new THREE.Vector3(3.3, 0.72, -1.75),
+        new THREE.Vector3(-2.1, 0.72, -1.35),
+        new THREE.Vector3(-2.2, 0.35, -0.55)
+      ], 0x1e293b));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(-2.45, 0.35, -0.55),
+        new THREE.Vector3(-2.45, 0.52, -0.82),
+        new THREE.Vector3(0.45, 0.52, -0.82),
+        new THREE.Vector3(0.5, 0.25, -0.45)
+      ], 0xfacc15));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(-2.1, 0.35, 0.35),
+        new THREE.Vector3(-1.35, 0.5, 0.25),
+        new THREE.Vector3(-1.32, 0.35, 0.44)
+      ], 0xfacc15));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(-2.25, 0.35, 0.35),
+        new THREE.Vector3(-1.18, 0.52, 0.32),
+        new THREE.Vector3(-1.18, 0.35, 0.44)
+      ], 0x3b82f6));
+      wiresGroup.add(jumperWire([
+        new THREE.Vector3(-2.38, 0.35, 0.35),
+        new THREE.Vector3(-2.38, 0.5, 1.32),
+        new THREE.Vector3(0.15, 0.5, 1.32),
+        new THREE.Vector3(0.5, 0.25, 0.55)
+      ], 0x3b82f6));
+
+      // ============================================================================
+      // 6. UI CONTROLS, GUIDED AUTO DEMO & CLICK-TO-INSPECT INTERACTIVITY
+      // ============================================================================
+      let activeMode = 'ring';
+      let isExploded = false;
+      let focusedPart = null;
+      let demoActive = false;
+      let demoTimer = 0;
+      let demoClickTriggered = -1;
+
+      const btnAutoDemo = document.getElementById('btnAutoDemo');
+      const demoCaption = document.getElementById('demoCaption');
+      const demoStepTitle = document.getElementById('demoStepTitle');
+      const demoStepDesc = document.getElementById('demoStepDesc');
+      const btnModeRing = document.getElementById('btnModeRing');
+      const btnModeBreadboard = document.getElementById('btnModeBreadboard');
+      const btnExplode = document.getElementById('btnExplode');
+      const explodeDot = document.getElementById('explodeDot');
+      const explodeLabel = document.getElementById('explodeLabel');
+      const btnReturnPart = document.getElementById('btnReturnPart');
+      const inspectorCard = document.getElementById('inspectorCard');
+      const btnCloseInspector = document.getElementById('btnCloseInspector');
+
+      const sliderPitch = document.getElementById('sliderPitch');
+      const sliderYaw = document.getElementById('sliderYaw');
+      const sliderRoll = document.getElementById('sliderRoll');
+      const chkMouseTrack = document.getElementById('chkMouseTrack');
+
+      // Web Serial is used only for dashboard telemetry. Windows receives mouse
+      // input directly from the ESP32-C3 over BLE HID, not from this webpage.
+      const connectSerialBtn = document.getElementById('btnConnectSerial');
+      const disconnectSerialBtn = document.getElementById('btnDisconnectSerial');
+      const hwBadge = document.getElementById('hwBadge');
+      const hwStatus = document.getElementById('hwStatus');
+      const hwSensor = document.getElementById('hwSensor');
+      const hwBle = document.getElementById('hwBle');
+      const hwButtons = document.getElementById('hwButtons');
+      const hwDelta = document.getElementById('hwDelta');
+      let serialPort = null;
+      let serialReader = null;
+      let serialBuffer = '';
+      let serialReadTask = null;
+
+      function refreshHardwarePanel() {
+        const live = hardwareState.usbConnected;
+        hwBadge.textContent = hardwareState.paired ? 'BLE PAIRED' : (live ? 'USB CONNECTED' : 'SIMULATION');
+        hwBadge.className = hardwareState.paired
+          ? 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-300'
+          : (live ? 'rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-300'
+                  : 'rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300');
+        hwStatus.textContent = hardwareState.paired
+          ? 'Real sensor telemetry received. BLE HID is paired and ready to control Windows.'
+          : (live ? 'USB telemetry is live. Pair “AirMouse Ring” in Windows Bluetooth settings for mouse control.'
+                  : 'Simulation only. Connect the ESP32-C3 by USB to stream real MPU6050 telemetry.');
+        hwSensor.textContent = hardwareState.sensorOK ? 'MPU6050 OK' : (live ? 'CHECK SENSOR' : 'NOT CONNECTED');
+        hwSensor.className = hardwareState.sensorOK ? 'text-emerald-300' : 'text-amber-300';
+        hwBle.textContent = hardwareState.paired ? 'PAIRED' : (live ? 'ADVERTISING / WAITING' : 'NOT PAIRED');
+        hwBle.className = hardwareState.paired ? 'text-emerald-300' : 'text-amber-300';
+        hwButtons.textContent = `${hardwareState.left ? 1 : 0} / ${hardwareState.right ? 1 : 0}`;
+        hwDelta.textContent = `${hardwareState.dx}, ${hardwareState.dy}`;
+        connectSerialBtn.disabled = live;
+        disconnectSerialBtn.disabled = !live;
+      }
+
+      function applyTelemetry(packet) {
+        if (!packet || packet.type !== 'telemetry') return;
+        hardwareState.usbConnected = true;
+        hardwareState.paired = !!packet.paired;
+        hardwareState.sensorOK = !!packet.sensorOK;
+        hardwareState.pitch = Number(packet.pitch) || 0;
+        hardwareState.roll = Number(packet.roll) || 0;
+        hardwareState.yaw = Number(packet.yaw) || 0;
+        hardwareState.gx = Number(packet.gx) || 0;
+        hardwareState.gy = Number(packet.gy) || 0;
+        hardwareState.gz = Number(packet.gz) || 0;
+        hardwareState.dx = Number(packet.dx) || 0;
+        hardwareState.dy = Number(packet.dy) || 0;
+        hardwareState.left = !!packet.left;
+        hardwareState.right = !!packet.right;
+
+        if (hardwareState.sensorOK) {
+          sliderPitch.value = Math.max(-45, Math.min(45, hardwareState.pitch));
+          sliderYaw.value = Math.max(-55, Math.min(55, hardwareState.yaw));
+          sliderRoll.value = Math.max(-45, Math.min(45, hardwareState.roll));
+        }
+        document.getElementById('teleAccel').textContent = `GX:${hardwareState.gx.toFixed(1)} GY:${hardwareState.gy.toFixed(1)} GZ:${hardwareState.gz.toFixed(1)}°/s`;
+        document.getElementById('teleHid').textContent = `dX:${hardwareState.dx} dY:${hardwareState.dy} BTN:${(hardwareState.left ? 1 : 0) | (hardwareState.right ? 2 : 0)}`;
+        refreshHardwarePanel();
+      }
+
+      async function readSerialTelemetry() {
+        const decoder = new TextDecoder();
+        try {
+          while (serialPort && serialReader) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (!value) continue;
+            serialBuffer += decoder.decode(value, { stream: true });
+            const lines = serialBuffer.split(/\r?\n/);
+            serialBuffer = lines.pop() || '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('{')) continue;
+              try { applyTelemetry(JSON.parse(trimmed)); }
+              catch (err) { console.warn('Ignored malformed telemetry line:', trimmed); }
+            }
+          }
+        } catch (err) {
+          if (serialPort) hwStatus.textContent = `USB serial stopped: ${err.message}`;
+        }
+      }
+
+      connectSerialBtn.addEventListener('click', async () => {
+        if (!('serial' in navigator)) {
+          hwStatus.textContent = 'Web Serial is unavailable. Open this page in current Chrome or Edge using localhost or HTTPS.';
+          return;
+        }
+        try {
+          serialPort = await navigator.serial.requestPort();
+          await serialPort.open({ baudRate: 115200 });
+          hardwareState.usbConnected = true;
+          serialReader = serialPort.readable.getReader();
+          refreshHardwarePanel();
+          serialReadTask = readSerialTelemetry();
+        } catch (err) {
+          serialPort = null;
+          serialReader = null;
+          hardwareState.usbConnected = false;
+          refreshHardwarePanel();
+          hwStatus.textContent = `Could not connect: ${err.message}`;
+        }
+      });
+
+      disconnectSerialBtn.addEventListener('click', async () => {
+        try {
+          if (serialReader) { await serialReader.cancel(); serialReader.releaseLock(); }
+          if (serialPort) await serialPort.close();
+        } catch (err) { console.warn('Serial close:', err); }
+        serialReader = null;
+        serialPort = null;
+        serialBuffer = '';
+        Object.assign(hardwareState, { usbConnected:false, paired:false, sensorOK:false, left:false, right:false, dx:0, dy:0 });
+        refreshHardwarePanel();
+      });
+
+      if ('serial' in navigator) {
+        navigator.serial.addEventListener('disconnect', () => {
+          if (serialPort) {
+            serialPort = null; serialReader = null;
+            Object.assign(hardwareState, { usbConnected:false, paired:false, sensorOK:false });
+            refreshHardwarePanel();
+          }
+        });
+      }
+      refreshHardwarePanel();
+
+      function setFocusedStage(part) {
+        const camDir = new THREE.Vector3();
+        camera.getWorldDirection(camDir);
+        const stageWorldPos = camera.position.clone().addScaledVector(camDir, 4.4);
+
+        if (part.parent) {
+          part.parent.updateWorldMatrix(true, false);
+          part.userData.targetPos.copy(part.parent.worldToLocal(stageWorldPos.clone()));
+        }
+        part.userData.targetScale.set(1.3, 1.3, 1.3);
+        orbit.desiredTarget.copy(stageWorldPos);
+      }
+
+      function updatePartTransforms() {
+        inspectableParts.forEach((part) => {
+          if (focusedPart === part) {
+            setFocusedStage(part);
+          } else {
+            part.userData.targetPos.copy(part.userData.basePos);
+            if (isExploded) {
+              part.userData.targetPos.add(part.userData.explodeOffset);
+            }
+            part.userData.targetScale.copy(part.userData.baseScale);
+          }
+        });
+        if (!focusedPart) {
+          orbit.desiredTarget.set(0, 1.9, -0.9);
+        }
+      }
+
+      function openInspector(meta) {
+        document.getElementById('partTag').textContent = meta.tag;
+        document.getElementById('partTitle').textContent = meta.title;
+        document.getElementById('partDesc').textContent = meta.desc;
+        document.getElementById('partSpecs').innerHTML = meta.specs.map((s) => `
+          <div class="rounded-lg bg-slate-800/80 px-2.5 py-1.5 border border-slate-700/60">
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">${s.label}</div>
+            <div class="font-semibold text-slate-100 mt-0.5">${s.value}</div>
+          </div>
+        `).join('');
+        inspectorCard.classList.remove('hidden');
+        btnReturnPart.classList.remove('hidden');
+      }
+
+      function clearFocusedPart() {
+        focusedPart = null;
+        inspectorCard.classList.add('hidden');
+        btnReturnPart.classList.add('hidden');
+        updatePartTransforms();
+      }
+
+      function switchMode(mode) {
+        activeMode = mode;
+        clearFocusedPart();
+        if (mode === 'ring') {
+          ringPivot.visible = true;
+          breadboardAssembly.visible = false;
+          btnModeRing.className = 'px-3.5 py-2 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/50 text-xs font-semibold tracking-wide transition shadow-lg';
+          btnModeBreadboard.className = 'px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold tracking-wide transition shadow-lg';
+        } else {
+          ringPivot.visible = false;
+          breadboardAssembly.visible = true;
+          btnModeBreadboard.className = 'px-3.5 py-2 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/50 text-xs font-semibold tracking-wide transition shadow-lg';
+          btnModeRing.className = 'px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold tracking-wide transition shadow-lg';
+        }
+        updatePartTransforms();
+      }
+
+      btnModeRing.addEventListener('click', () => {
+        stopAutoDemo();
+        switchMode('ring');
+      });
+      btnModeBreadboard.addEventListener('click', () => {
+        stopAutoDemo();
+        switchMode('breadboard');
+      });
+
+      function setExplodedState(exploded) {
+        isExploded = exploded;
+        explodeLabel.textContent = isExploded ? 'Assemble View' : 'Explode View';
+        explodeDot.className = isExploded
+          ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'
+          : 'w-2 h-2 rounded-full bg-emerald-400';
+        updatePartTransforms();
+      }
+
+      btnExplode.addEventListener('click', () => {
+        stopAutoDemo();
+        const next = !isExploded;
+        if (focusedPart) clearFocusedPart();
+        setExplodedState(next);
+      });
+
+      btnReturnPart.addEventListener('click', clearFocusedPart);
+      btnCloseInspector.addEventListener('click', clearFocusedPart);
+
+      function simulateButtonPress(side) {
+        const btnMeshes = side === 'left' ? [ringBtnLeft, bbBtn1] : [ringBtnRight, bbBtn2];
+        btnMeshes.forEach((b) => {
+          if (b.userData.capMesh) b.userData.capMesh.position.y = 0.11;
+        });
+        triggerVirtualClick(side);
+        document.getElementById('teleHid').textContent =
+          side === 'left' ? 'SIM dX:0 dY:0 BTN:0x01 (LEFT)' : 'SIM dX:0 dY:0 BTN:0x02 (RIGHT)';
+
+        setTimeout(() => {
+          btnMeshes.forEach((b) => {
+            if (b.userData.capMesh) b.userData.capMesh.position.y = 0.16;
+          });
+        }, 160);
+      }
+
+      document.getElementById('btnLeftClick').addEventListener('click', () => simulateButtonPress('left'));
+      document.getElementById('btnRightClick').addEventListener('click', () => simulateButtonPress('right'));
+
+      // Guided Auto Demo Controls
+      function startAutoDemo() {
+        demoActive = true;
+        demoTimer = 0;
+        demoClickTriggered = -1;
+        chkMouseTrack.checked = false;
+        btnAutoDemo.textContent = '⏹ Stop Demo';
+        btnAutoDemo.className = 'px-3.5 py-2 rounded-xl bg-amber-500/25 text-amber-300 border border-amber-500/50 text-xs font-bold tracking-wide transition shadow-lg';
+        demoCaption.classList.remove('hidden');
+        switchMode('ring');
+        setExplodedState(false);
+      }
+
+      function stopAutoDemo() {
+        if (!demoActive) return;
+        demoActive = false;
+        chkMouseTrack.checked = true;
+        btnAutoDemo.textContent = '▶ Auto Demo';
+        btnAutoDemo.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/50 text-xs font-bold tracking-wide transition shadow-lg';
+        demoCaption.classList.add('hidden');
+        setExplodedState(false);
+        switchMode('ring');
+      }
+
+      btnAutoDemo.addEventListener('click', () => {
+        if (demoActive) stopAutoDemo();
+        else startAutoDemo();
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!chkMouseTrack.checked || demoActive || hardwareState.usbConnected) return;
+        const nx = (e.clientX / window.innerWidth) * 2 - 1;
+        const ny = (e.clientY / window.innerHeight) * 2 - 1;
+        sliderYaw.value = Math.round(nx * 42);
+        sliderPitch.value = Math.round(-ny * 35);
+        sliderRoll.value = Math.round(nx * 18);
+      });
+
+      // Raycasting for 3D Component Inspection
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let downPos = { x: 0, y: 0 };
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        downPos = { x: e.clientX, y: e.clientY };
+      });
+
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointer, camera);
+        const visibleMeshes = clickableMeshes.filter((m) => {
+          let obj = m;
+          while (obj) {
+            if (obj.visible === false) return false;
+            obj = obj.parent;
+          }
+          return true;
+        });
+
+        const hits = raycaster.intersectObjects(visibleMeshes, false);
+        if (hits.length > 0) {
+          const group = hits[0].object.userData.partGroup;
+          if (group) {
+            if (focusedPart === group) {
+              clearFocusedPart();
+            } else {
+              focusedPart = group;
+              openInspector(group.userData.meta);
+              updatePartTransforms();
+            }
+          }
+        } else if (focusedPart) {
+          clearFocusedPart();
+        }
+      });
+
+      // ============================================================================
+      // 7. ANIMATION LOOP & TELEMETRY UPDATE
+      // ============================================================================
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = clock.getDelta();
+        const elapsed = clock.elapsedTime;
+
+        // Run 5-Step Guided Presentation Walkthrough if active
+        if (demoActive) {
+          demoTimer += dt;
+          if (demoTimer < 4.5) {
+            demoStepTitle.textContent = 'Step 1 / 5 • 6-Axis Finger Gesture Tracking';
+            demoStepDesc.textContent = 'Tilting the index finger drives the MPU6050 IMU, streaming Pitch & Yaw via I2C (GPIO4/5) to the ESP32-C3.';
+            sliderYaw.value = Math.round(Math.sin(demoTimer * 1.6) * 34);
+            sliderPitch.value = Math.round(Math.cos(demoTimer * 1.2) * 22);
+            sliderRoll.value = Math.round(Math.sin(demoTimer * 1.6) * 14);
+          } else if (demoTimer < 9.0) {
+            demoStepTitle.textContent = 'Step 2 / 5 • Presentation Slide Control (Left Click • GPIO 6)';
+            demoStepDesc.textContent = 'Aiming at "Next Slide" and pressing thumb switch S1 sends a BLE HID Left-Click packet to advance slides wirelessly.';
+            sliderYaw.value = 32;
+            sliderPitch.value = -14;
+            sliderRoll.value = 8;
+            if (demoTimer > 6.2 && demoClickTriggered < 1) {
+              demoClickTriggered = 1;
+              simulateButtonPress('left');
+            }
+          } else if (demoTimer < 13.5) {
+            demoStepTitle.textContent = 'Step 3 / 5 • Context Menu Action (Right Click • GPIO 7)';
+            demoStepDesc.textContent = 'Pressing secondary thumb switch S2 triggers a BLE HID Right-Click packet to open the Windows context menu.';
+            sliderYaw.value = -10;
+            sliderPitch.value = 6;
+            sliderRoll.value = -6;
+            if (demoTimer > 10.6 && demoClickTriggered < 2) {
+              demoClickTriggered = 2;
+              simulateButtonPress('right');
+            }
+          } else if (demoTimer < 18.0) {
+            demoStepTitle.textContent = 'Step 4 / 5 • Exploded Wearable Architecture';
+            demoStepDesc.textContent = 'Separating the MPU6050, ESP32-C3 Super Mini, 3.7V Li-Po battery, and 5V step-up converter inside the ring housing.';
+            if (!isExploded) setExplodedState(true);
+            orbit.desiredTheta = 0.65;
+          } else if (demoTimer < 23.0) {
+            demoStepTitle.textContent = 'Step 5 / 5 • Fritzing Breadboard Circuit Prototype';
+            demoStepDesc.textContent = 'Switching to the 30-column solderless breadboard layout showing exact I2C, GPIO, and 5V boost wiring.';
+            if (activeMode !== 'breadboard') {
+              setExplodedState(false);
+              switchMode('breadboard');
+              orbit.desiredTheta = 0.15;
+              orbit.desiredPhi = 0.92;
+            }
+          } else {
+            // Loop cleanly back to Step 1
+            demoTimer = 0;
+            demoClickTriggered = -1;
+            switchMode('ring');
+            orbit.desiredTheta = 0.06;
+            orbit.desiredPhi = 1.15;
+          }
+        }
+
+        orbit.update();
+
+        const pitchDeg = parseFloat(sliderPitch.value);
+        const yawDeg = parseFloat(sliderYaw.value);
+        const rollDeg = parseFloat(sliderRoll.value);
+
+        document.getElementById('valPitch').textContent = `${pitchDeg}°`;
+        document.getElementById('valYaw').textContent = `${yawDeg}°`;
+        document.getElementById('valRoll').textContent = `${rollDeg}°`;
+
+        const targetEuler = new THREE.Euler(
+          THREE.MathUtils.degToRad(pitchDeg),
+          THREE.MathUtils.degToRad(-yawDeg),
+          THREE.MathUtils.degToRad(-rollDeg),
+          'YXZ'
+        );
+        ringPivot.quaternion.slerp(new THREE.Quaternion().setFromEuler(targetEuler), 0.16);
+
+        const targetScreenX = THREE.MathUtils.clamp(512 + (yawDeg / 45) * 460, 24, 1000);
+        const targetScreenY = THREE.MathUtils.clamp(300 - (pitchDeg / 35) * 265, 24, 575);
+        const dx = Math.round(targetScreenX - cursorState.x);
+        const dy = Math.round(targetScreenY - cursorState.y);
+        cursorState.x += (targetScreenX - cursorState.x) * 0.22;
+        cursorState.y += (targetScreenY - cursorState.y) * 0.22;
+
+        // Animate Green I2C Data Pulse between MPU6050 and ESP32-C3
+        const pulseT = (elapsed * 2.5) % 1;
+        i2cPulse.position.set(0.35 * (1 - pulseT), 1.24 - 0.3 * pulseT, -0.15 + 0.2 * pulseT);
+
+        // Animate Cyan BLE Radio Waves traveling from Ring to Monitor
+        const ringWorldPos = new THREE.Vector3();
+        ringPivot.getWorldPosition(ringWorldPos);
+        const cursorWorldPos = new THREE.Vector3(
+          ((cursorState.x / 1024) - 0.5) * 7.45,
+          3.3 + (0.5 - (cursorState.y / 600)) * 4.35,
+          -4.46
+        );
+
+        bleWaveRings.forEach((item) => {
+          const p = (elapsed * 0.75 + item.phase) % 1;
+          item.mesh.position.lerpVectors(ringWorldPos, cursorWorldPos, p);
+          item.mesh.lookAt(cursorWorldPos);
+          const sc = 0.6 + p * 2.4;
+          item.mesh.scale.set(sc, sc, 1);
+          item.mesh.material.opacity = activeMode === 'ring' ? (1 - p) * 0.45 : 0;
+        });
+
+        // Update Cursor Sightline Beam
+        sightLine.visible = activeMode === 'ring';
+        sightLine.geometry.setFromPoints([
+          ringWorldPos.clone().add(new THREE.Vector3(0, 0.9, 0)),
+          cursorWorldPos
+        ]);
+
+        const ax = Math.sin(THREE.MathUtils.degToRad(rollDeg)).toFixed(2);
+        const ay = Math.sin(THREE.MathUtils.degToRad(pitchDeg)).toFixed(2);
+        const az = Math.cos(THREE.MathUtils.degToRad(pitchDeg)).toFixed(2);
+        document.getElementById('teleAccel').textContent = `AX:${ax} AY:${ay} AZ:${az}g`;
+        if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+          document.getElementById('teleHid').textContent = `dX:${dx} dY:${dy} BTN:0x00`;
+        }
+
+        inspectableParts.forEach((part) => {
+          part.position.lerp(part.userData.targetPos, 0.14);
+          part.scale.lerp(part.userData.targetScale, 0.14);
+        });
+
+        renderMonitorScreen(pitchDeg, yawDeg, rollDeg);
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      animate();
+    });
+  </script>
+</body>
+</html>
